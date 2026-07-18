@@ -1,0 +1,50 @@
+:root {
+  --color-primary: #d8d4f2;
+  --color-secondary: #c4b2bc;
+  --color-text: #2d2235;
+  --color-accent: #7c5cbf;
+  --color-surface: #f5f3fa;
+  --color-error: #e57373;
+  --color-success: #81c784;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.center-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.card {
+  background: var(--color-primary);
+  border: 1px solid var(--color-secondary);
+  border-radius: 12px;
+  padding: 2rem;
+}
+
+.btn-primary {
+  background: var(--color-accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 0.75rem 1.5rem;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.1);
+}
