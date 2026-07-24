@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, clearTokens } from '../api/client'
 
 interface Me {
@@ -82,6 +82,9 @@ export default function Dashboard() {
           OBS → 소스 추가 → 브라우저 → 위 URL 붙여넣기 (권장 크기 800×600, 배경 투명)
         </p>
         <SessionStatus />
+        <p style={{ marginBottom: 0 }}>
+          <Link to="/ai-bot">🤖 AI 챗봇 관리 →</Link>
+        </p>
       </div>
 
       <RouletteSection />
