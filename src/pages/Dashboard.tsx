@@ -15,6 +15,20 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const [me, setMe] = useState<Me | null>(null)
   const [error, setError] = useState('')
+  const [m0Result, setM0Result] = useState('')
+
+  async function sendM0Test() {
+    setM0Result('전송 중...')
+    try {
+      await api('/api/v2/auth/m0-chat-test', {
+        method: 'POST',
+        body: JSON.stringify({ message: '[M0 테스트] 전송 명의 확인' }),
+      })
+      setM0Result('✅ 전송 성공 — 치지직 채팅창에서 어느 닉네임으로 표시되는지 확인하세요!')
+    } catch (e) {
+      setM0Result(`❌ ${String(e)}`)
+    }
+  }
 
   useEffect(() => {
     api<Me>('/api/v2/auth/me')
@@ -39,6 +53,12 @@ export default function Dashboard() {
         <p>
           오버레이 URL: <code>/overlay/{me.overlay_token}</code>
         </p>
+        <div style={{ marginTop: 16 }}>
+          <button className="btn-primary" onClick={sendM0Test}>
+            M0 테스트 채팅 전송
+          </button>
+          {m0Result && <p style={{ marginTop: 8 }}>{m0Result}</p>}
+        </div>
         <p style={{ color: 'var(--color-secondary)' }}>
           룰렛/댄스/채팅/AI 챗봇 관리 페이지는 다음 마일스톤에서 추가됩니다.
         </p>
