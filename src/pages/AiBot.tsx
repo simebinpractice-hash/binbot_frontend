@@ -403,7 +403,7 @@ export default function AiBot() {
         ) : (
           <div style={{ fontSize: 13 }}>
             {logs.map((l) => (
-              <div key={l.id} style={{ padding: '4px 0', borderBottom: '1px solid var(--color-secondary)' }}>
+              <div key={l.id} style={{ padding: '4px 0', borderBottom: '1px solid var(--color-border)' }}>
                 <span style={{ opacity: 0.6 }}>
                   [{l.trigger_type}] {l.was_sent ? '전송됨' : '미전송'} ·{' '}
                   {new Date(l.created_at).toLocaleTimeString()}

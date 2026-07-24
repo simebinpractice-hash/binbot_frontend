@@ -476,7 +476,7 @@ function RouletteEditor({ initial, onChanged }: { initial: Roulette; onChanged: 
   }
 
   return (
-    <div style={{ borderTop: '1px solid var(--color-secondary)', paddingTop: 16, marginTop: 8 }}>
+    <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 16, marginTop: 8 }}>
       <div className="form-row">
         <label>
           이름
