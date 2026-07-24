@@ -1,0 +1,11 @@
+{
+  // Cloudflare Workers 정적 자산 배포 설정 (빌드 산출물 dist/ 를 그대로 서빙)
+  // 워커 이름은 대시보드에 생성된 프로젝트(binbot)와 일치해야 같은 프로젝트로 배포됨
+  "name": "binbot",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "./dist",
+    // SPA 딥링크(/dashboard 등) 새로고침 시 index.html 반환 (react-router 대응)
+    "not_found_handling": "single-page-application"
+  }
+}
