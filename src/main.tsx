@@ -8,6 +8,8 @@ import Login from './pages/Login'
 import Overlay from './pages/Overlay'
 import './styles.css'
 
+console.info('binbot frontend v2.0.2')
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
