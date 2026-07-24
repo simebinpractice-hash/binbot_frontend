@@ -1,6 +1,8 @@
+import { apiUrl } from '../api/client'
+
 export default function Login() {
   async function loginWithChzzk() {
-    const resp = await fetch('/api/v2/auth/chzzk')
+    const resp = await fetch(apiUrl('/api/v2/auth/chzzk'))
     const data = await resp.json()
     window.location.href = data.auth_url
   }
