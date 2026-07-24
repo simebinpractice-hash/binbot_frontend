@@ -81,9 +81,68 @@ export default function Dashboard() {
         <p style={{ color: 'var(--color-secondary)', fontSize: 14 }}>
           OBS → 소스 추가 → 브라우저 → 위 URL 붙여넣기 (권장 크기 800×600, 배경 투명)
         </p>
+        <SessionStatus />
       </div>
 
       <RouletteSection />
+    </div>
+  )
+}
+
+function SessionStatus() {
+  const [status, setStatus] = useState<{
+    running: boolean
+    connected: boolean
+    subscribed: boolean
+    last_error: string | null
+  } | null>(null)
+
+  async function refresh() {
+    try {
+      setStatus(await api('/api/v2/chzzk-session/status'))
+    } catch {
+      setStatus(null)
+    }
+  }
+
+  useEffect(() => {
+    refresh()
+    const t = setInterval(refresh, 10000)
+    return () => clearInterval(t)
+  }, [])
+
+  const badge = (on: boolean, label: string) => (
+    <span
+      style={{
+        padding: '2px 10px',
+        borderRadius: 12,
+        fontSize: 13,
+        background: on ? 'var(--color-success)' : 'var(--color-secondary)',
+        color: '#fff',
+      }}
+    >
+      {label}
+    </span>
+  )
+
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 14 }}>치지직 이벤트 세션:</span>
+      {status === null ? (
+        <span style={{ fontSize: 13, color: 'var(--color-secondary)' }}>확인 중...</span>
+      ) : (
+        <>
+          {badge(status.running, status.running ? '가동' : '대기')}
+          {badge(status.connected, status.connected ? '연결됨' : '연결 안 됨')}
+          {badge(status.subscribed, status.subscribed ? '후원 구독' : '구독 전')}
+          {status.last_error && (
+            <span style={{ fontSize: 12, color: 'var(--color-error)' }}>{status.last_error}</span>
+          )}
+        </>
+      )}
+      <span style={{ fontSize: 12, color: 'var(--color-secondary)' }}>
+        (오버레이가 열려 있으면 자동 연결됩니다)
+      </span>
     </div>
   )
 }
