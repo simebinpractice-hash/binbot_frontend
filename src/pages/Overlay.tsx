@@ -1,0 +1,280 @@
+import { useEffect, useRef } from 'react'
+import { useParams } from 'react-router-dom'
+import { wsUrl } from '../api/client'
+
+// v1 overlay.js/roulette-slot.js 포팅 — OBS 브라우저 소스용 슬롯 오버레이.
+// 애니메이션/타이머는 React 상태 대신 ref + 클로저로 명령형 제어 (프레임 단위 성능).
+
+interface SpinItem {
+  id: number
+  content: string
+  probability: number
+}
+
+interface SpinStart {
+  type: 'roulette:spin-start'
+  rouletteType: 'amount'
+  title: string
+  unitAmount: number
+  items: SpinItem[]
+  targetIndex: number
+  donator: string
+  amount: number
+  isBonus: boolean
+  isGuaranteed: boolean
+  groupId: number
+  spinIndex: number
+  totalSpins: number
+  totalBonus: number
+}
+
+const ITEM_HEIGHT = 60
+
+export default function Overlay() {
+  const { token } = useParams()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const headerRef = useRef<HTMLDivElement>(null)
+  const stripRef = useRef<HTMLDivElement>(null)
+  const resultDisplayRef = useRef<HTMLDivElement>(null)
+  const resultTextRef = useRef<HTMLDivElement>(null)
+  const chipsRef = useRef<HTMLDivElement>(null)
+  const queueRef = useRef<HTMLDivElement>(null)
+  const queueCountRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (!token) return
+    document.body.classList.add('overlay-mode')
+
+    const container = containerRef.current!
+    const header = headerRef.current!
+    const strip = stripRef.current!
+    const resultDisplay = resultDisplayRef.current!
+    const resultText = resultTextRef.current!
+    const chips = chipsRef.current!
+    const queueIndicator = queueRef.current!
+    const queueCount = queueCountRef.current!
+
+    let ws: WebSocket | null = null
+    let closedByUnmount = false
+    let hasConnectedBefore = false
+    let reconnectFails = 0
+
+    let spinning = false
+    let animFrame: number | null = null
+    let currentGroupId: number | null = null
+    let pendingTimers: number[] = []
+
+    const safeTimeout = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        pendingTimers = pendingTimers.filter((t) => t !== id)
+        fn()
+      }, ms)
+      pendingTimers.push(id)
+    }
+    const clearTimers = () => {
+      pendingTimers.forEach((id) => clearTimeout(id))
+      pendingTimers = []
+    }
+    const send = (obj: object) => {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj))
+    }
+
+    // ── 슬롯 애니메이션 ──
+
+    function slotSpin(items: SpinItem[], targetIndex: number, fast: boolean, done: () => void) {
+      if (spinning || items.length === 0) return
+      spinning = true
+
+      const cycles = fast ? 3 + Math.floor(Math.random() * 2) : 6 + Math.floor(Math.random() * 3)
+      const total: SpinItem[] = []
+      for (let c = 0; c < cycles; c++) total.push(...items)
+      for (let i = 0; i <= targetIndex; i++) total.push(items[i])
+
+      strip.innerHTML = total
+        .map((it) => `<div class="slot-item">${escapeHtml(it.content)}</div>`)
+        .join('')
+
+      const startY = 0
+      // 마지막에 추가된 target이 창(3칸) 가운데 줄에 오도록
+      const endY = -((total.length - 1) * ITEM_HEIGHT) + ITEM_HEIGHT
+      strip.style.transform = `translateY(${startY}px)`
+
+      const duration = fast ? 1500 : 3500
+      const startTime = performance.now()
+
+      const animate = (now: number) => {
+        if (!spinning) return
+        const progress = Math.min((now - startTime) / duration, 1)
+        const eased = 1 - Math.pow(1 - progress, 3)
+        strip.style.transform = `translateY(${startY + (endY - startY) * eased}px)`
+        if (progress < 1) {
+          animFrame = requestAnimationFrame(animate)
+        } else {
+          spinning = false
+          animFrame = null
+          done()
+        }
+      }
+      animFrame = requestAnimationFrame(animate)
+    }
+
+    function slotReset() {
+      if (animFrame) {
+        cancelAnimationFrame(animFrame)
+        animFrame = null
+      }
+      spinning = false
+      strip.innerHTML = ''
+      strip.style.transform = 'translateY(0)'
+    }
+
+    // ── 스핀 연출 ──
+
+    function startSpin(data: SpinStart) {
+      const isGrouped = data.totalSpins > 1
+      const isFirstInGroup = data.spinIndex === 0
+
+      if (currentGroupId !== data.groupId) {
+        currentGroupId = data.groupId
+        chips.innerHTML = ''
+        container.classList.remove('fade-out')
+        container.classList.add('active')
+      }
+      resultDisplay.classList.remove('active')
+
+      const unit = data.unitAmount.toLocaleString()
+      let text: string
+      if (isGrouped) {
+        text = `${data.donator}님의 ${unit} 룰렛 (${data.spinIndex + 1}/${data.totalSpins})`
+        if (data.totalBonus > 0) text += ` (보너스 +${data.totalBonus})`
+      } else if (data.isBonus) {
+        text = `${data.donator}님의 보너스 룰렛`
+      } else {
+        text = `${data.donator}님의 ${unit} 룰렛`
+      }
+      header.textContent = text
+
+      const isFastSpin = isGrouped && !isFirstInGroup
+      safeTimeout(() => {
+        slotSpin(data.items, data.targetIndex, isFastSpin, () => onSpinDone(data))
+      }, isFastSpin ? 100 : 500)
+    }
+
+    function onSpinDone(data: SpinStart) {
+      const result = data.items[data.targetIndex]?.content ?? ''
+      const isGrouped = data.totalSpins > 1
+      const isLast = !isGrouped || data.spinIndex >= data.totalSpins - 1
+
+      if (isGrouped) addChip(result, data.isBonus, data.isGuaranteed)
+
+      if (isLast) {
+        resultText.textContent = result
+        resultDisplay.classList.add('active')
+        safeTimeout(finishAndFadeOut, 3000)
+      } else {
+        safeTimeout(() => {
+          resultDisplay.classList.remove('active')
+          send({ type: 'roulette:spin-complete' })
+        }, 300)
+      }
+    }
+
+    function finishAndFadeOut() {
+      container.classList.add('fade-out')
+      safeTimeout(() => {
+        container.classList.remove('active', 'fade-out')
+        resultDisplay.classList.remove('active')
+        chips.innerHTML = ''
+        slotReset()
+        currentGroupId = null
+        send({ type: 'roulette:spin-complete' })
+      }, 500)
+    }
+
+    function addChip(content: string, isBonus: boolean, isGuaranteed: boolean) {
+      const chip = document.createElement('div')
+      chip.className = 'result-chip' + (isGuaranteed ? ' guaranteed' : '')
+      chip.textContent = isBonus ? `[B] ${content}` : content
+      chips.appendChild(chip)
+    }
+
+    function hideAll() {
+      clearTimers()
+      container.classList.remove('active', 'fade-out')
+      resultDisplay.classList.remove('active')
+      chips.innerHTML = ''
+      slotReset()
+      currentGroupId = null
+    }
+
+    function updateQueue(count: number) {
+      queueCount.textContent = String(count)
+      queueIndicator.classList.toggle('active', count > 0)
+    }
+
+    // ── WebSocket ──
+
+    function connect() {
+      ws = new WebSocket(wsUrl(`/ws/overlay/${token}`))
+      ws.onopen = () => {
+        reconnectFails = 0
+        // 첫 연결은 ready(서버가 진행 중 스핀 재전송), 재연결은 resync(상태 유지)
+        send({ type: hasConnectedBefore ? 'overlay:resync' : 'overlay:ready' })
+        hasConnectedBefore = true
+      }
+      ws.onmessage = (ev) => {
+        let msg: { type?: string; queueLength?: number }
+        try {
+          msg = JSON.parse(ev.data)
+        } catch {
+          return
+        }
+        if (msg.type === 'roulette:spin-start') startSpin(msg as unknown as SpinStart)
+        else if (msg.type === 'roulette:queue-update') updateQueue(msg.queueLength ?? 0)
+        else if (msg.type === 'roulette:queue-clear') hideAll()
+      }
+      ws.onclose = () => {
+        if (closedByUnmount) return
+        reconnectFails++
+        if (reconnectFails >= 30) {
+          location.reload()
+          return
+        }
+        setTimeout(connect, Math.min(1000 * reconnectFails, 5000))
+      }
+      ws.onerror = () => ws?.close()
+    }
+    connect()
+
+    return () => {
+      closedByUnmount = true
+      clearTimers()
+      slotReset()
+      ws?.close()
+      document.body.classList.remove('overlay-mode')
+    }
+  }, [token])
+
+  return (
+    <div className="overlay-page">
+      <div className="overlay-container" ref={containerRef}>
+        <div className="slot-header" ref={headerRef} />
+        <div className="slot-window">
+          <div className="slot-highlight" />
+          <div className="slot-strip" ref={stripRef} />
+        </div>
+        <div className="result-display" ref={resultDisplayRef}>
+          <div className="result-text" ref={resultTextRef} />
+        </div>
+        <div className="results-chips" ref={chipsRef} />
+      </div>
+      <div className="queue-indicator" ref={queueRef}>
+        대기: <span ref={queueCountRef}>0</span>개
+      </div>
+    </div>
+  )
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
