@@ -43,6 +43,21 @@ async function tryRefresh(): Promise<boolean> {
   return true
 }
 
+/** multipart 업로드용 — Content-Type을 지정하지 않아 브라우저가 boundary를 붙이게 한다. */
+export async function apiForm<T>(path: string, form: FormData, method = 'POST', retried = false): Promise<T> {
+  const access = localStorage.getItem(ACCESS_KEY)
+  const resp = await fetch(apiUrl(path), {
+    method,
+    headers: access ? { Authorization: `Bearer ${access}` } : {},
+    body: form,
+  })
+  if (resp.status === 401 && !retried && (await tryRefresh())) {
+    return apiForm<T>(path, form, method, true)
+  }
+  if (!resp.ok) throw new Error(`${resp.status} ${await resp.text()}`)
+  return resp.json()
+}
+
 export async function api<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
   const access = localStorage.getItem(ACCESS_KEY)
   const resp = await fetch(apiUrl(path), {

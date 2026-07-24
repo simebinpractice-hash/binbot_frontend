@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, clearTokens } from '../api/client'
+import { api, apiForm, clearTokens } from '../api/client'
 
 interface Me {
   id: string
@@ -88,6 +88,213 @@ export default function Dashboard() {
       </div>
 
       <RouletteSection />
+      <DanceSection />
+    </div>
+  )
+}
+
+interface DanceItem {
+  id: number
+  dance_name: string
+  has_song: boolean
+  is_active: boolean
+  sort_order: number
+}
+
+interface DanceData {
+  settings: { amount: number; bonus_every: number; bonus_spins: number }
+  items: DanceItem[]
+  storage_configured: boolean
+}
+
+function DanceSection() {
+  const [data, setData] = useState<DanceData | null>(null)
+  const [message, setMessage] = useState('')
+  const [newName, setNewName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  async function reload() {
+    try {
+      setData(await api<DanceData>('/api/v2/dance'))
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  useEffect(() => {
+    reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function saveSettings() {
+    if (!data) return
+    setBusy(true)
+    setMessage('')
+    try {
+      await api('/api/v2/dance/settings', { method: 'PUT', body: JSON.stringify(data.settings) })
+      setMessage('✅ 저장됨')
+    } catch (e) {
+      setMessage(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function addItem() {
+    if (!newName.trim()) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const form = new FormData()
+      form.append('dance_name', newName.trim())
+      const file = fileRef.current?.files?.[0]
+      if (file) form.append('song', file)
+      await apiForm('/api/v2/dance/items', form)
+      setNewName('')
+      if (fileRef.current) fileRef.current.value = ''
+      await reload()
+    } catch (e) {
+      setMessage(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleActive(item: DanceItem) {
+    const form = new FormData()
+    form.append('is_active', String(!item.is_active))
+    try {
+      await apiForm(`/api/v2/dance/items/${item.id}`, form, 'PUT')
+      await reload()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  async function removeItem(item: DanceItem) {
+    if (!window.confirm(`"${item.dance_name}" 항목을 삭제할까요?`)) return
+    try {
+      await api(`/api/v2/dance/items/${item.id}`, { method: 'DELETE' })
+      await reload()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  async function testSpin() {
+    setMessage('')
+    try {
+      const r = await api<{ total_spins: number; overlay_connected: boolean }>('/api/v2/dance/test-spin', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      setMessage(
+        r.overlay_connected
+          ? `💃 ${r.total_spins}연차 댄스 스핀 시작 — 오버레이를 확인하세요!`
+          : `큐에 등록됨 — 오버레이가 연결되면 돌아갑니다`,
+      )
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  if (data === null) return <div className="card" style={{ width: 'min(680px, 100%)' }}>댄스룰렛 불러오는 중...</div>
+
+  return (
+    <div className="card" style={{ width: 'min(680px, 100%)' }}>
+      <h3 style={{ marginTop: 0 }}>💃 댄스 룰렛</h3>
+      <p style={{ fontSize: 13, color: 'var(--color-secondary)', marginTop: 0 }}>
+        후원 텍스트가 <strong>"댄스룰렛"</strong>으로 시작하고 기준 금액 이상이면 발동됩니다. 당첨된 댄스의
+        노래가 오버레이에서 자동 재생됩니다.
+      </p>
+      {!data.storage_configured && (
+        <p style={{ fontSize: 13, color: 'var(--color-error)' }}>
+          ⚠️ 노래 저장소(R2)가 아직 설정되지 않아 파일 업로드가 비활성입니다 (이름만 등록 가능)
+        </p>
+      )}
+
+      <div className="form-row">
+        <label>
+          기준 금액(원)
+          <input
+            type="number"
+            min={100}
+            value={data.settings.amount}
+            onChange={(e) => setData({ ...data, settings: { ...data.settings, amount: Number(e.target.value) } })}
+          />
+        </label>
+        <label>
+          보너스 조건(연차)
+          <input
+            type="number"
+            min={0}
+            value={data.settings.bonus_every}
+            onChange={(e) =>
+              setData({ ...data, settings: { ...data.settings, bonus_every: Number(e.target.value) } })
+            }
+          />
+        </label>
+        <label>
+          보너스 스핀
+          <input
+            type="number"
+            min={0}
+            value={data.settings.bonus_spins}
+            onChange={(e) =>
+              setData({ ...data, settings: { ...data.settings, bonus_spins: Number(e.target.value) } })
+            }
+          />
+        </label>
+        <button className="btn-primary" onClick={saveSettings} disabled={busy} style={{ alignSelf: 'flex-end' }}>
+          설정 저장
+        </button>
+      </div>
+
+      <table className="items-table">
+        <thead>
+          <tr>
+            <th>댄스</th>
+            <th>노래</th>
+            <th>활성</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((item) => (
+            <tr key={item.id}>
+              <td>{item.dance_name}</td>
+              <td>{item.has_song ? '🎵' : '—'}</td>
+              <td>
+                <input type="checkbox" checked={item.is_active} onChange={() => toggleActive(item)} />
+              </td>
+              <td>
+                <button className="btn-small" onClick={() => removeItem(item)}>
+                  ✕
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+        <input
+          placeholder="댄스 이름"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          style={{ width: 140 }}
+        />
+        <input type="file" accept="audio/*" ref={fileRef} disabled={!data.storage_configured} />
+        <button className="btn-small" onClick={addItem} disabled={busy || !newName.trim()}>
+          + 추가
+        </button>
+        <span style={{ flex: 1 }} />
+        <button className="btn-primary" onClick={testSpin} disabled={busy || data.items.length === 0}>
+          💃 테스트 스핀
+        </button>
+      </div>
+      {message && <p style={{ marginBottom: 0 }}>{message}</p>}
     </div>
   )
 }

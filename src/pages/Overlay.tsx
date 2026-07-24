@@ -7,19 +7,21 @@ import { wsUrl } from '../api/client'
 
 interface SpinItem {
   id: number
-  content: string
-  probability: number
+  content?: string
+  danceName?: string
+  probability?: number
 }
 
 interface SpinStart {
   type: 'roulette:spin-start'
-  rouletteType: 'amount'
+  rouletteType: 'amount' | 'dance'
   title: string
   unitAmount: number
   items: SpinItem[]
   targetIndex: number
   donator: string
   amount: number
+  songUrl?: string | null
   isBonus: boolean
   isGuaranteed: boolean
   groupId: number
@@ -27,6 +29,8 @@ interface SpinStart {
   totalSpins: number
   totalBonus: number
 }
+
+const itemLabel = (it: SpinItem | undefined) => it?.content ?? it?.danceName ?? ''
 
 const ITEM_HEIGHT = 60
 
@@ -40,6 +44,7 @@ export default function Overlay() {
   const chipsRef = useRef<HTMLDivElement>(null)
   const queueRef = useRef<HTMLDivElement>(null)
   const queueCountRef = useRef<HTMLSpanElement>(null)
+  const audioRef = useRef<HTMLAudioElement>(null)
 
   useEffect(() => {
     if (!token) return
@@ -91,7 +96,7 @@ export default function Overlay() {
       for (let i = 0; i <= targetIndex; i++) total.push(items[i])
 
       strip.innerHTML = total
-        .map((it) => `<div class="slot-item">${escapeHtml(it.content)}</div>`)
+        .map((it) => `<div class="slot-item">${escapeHtml(itemLabel(it))}</div>`)
         .join('')
 
       const startY = 0
@@ -128,6 +133,58 @@ export default function Overlay() {
       strip.style.transform = 'translateY(0)'
     }
 
+    // ── 오디오 (댄스룰렛 노래) — v1 AudioPlayer 포팅 ──
+
+    let songEndCb: (() => void) | null = null
+    let songSafetyTimer: number | null = null
+    let playId = 0
+
+    function fireSongEnd() {
+      if (songSafetyTimer) {
+        clearTimeout(songSafetyTimer)
+        songSafetyTimer = null
+      }
+      const cb = songEndCb
+      songEndCb = null
+      cb?.()
+    }
+
+    function playSong(url: string, onEnd: () => void) {
+      const audio = audioRef.current
+      if (!audio) {
+        onEnd()
+        return
+      }
+      audio.pause()
+      audio.currentTime = 0
+      if (songSafetyTimer) clearTimeout(songSafetyTimer)
+      const id = ++playId
+      songEndCb = onEnd
+      audio.src = url
+      audio.onended = () => fireSongEnd()
+      audio.onerror = () => fireSongEnd()
+      audio.onloadedmetadata = () => {
+        if (id !== playId) return
+        if (songSafetyTimer) clearTimeout(songSafetyTimer)
+        // 노래 길이 + 3초 안전 타임아웃 (ended 유실 대비)
+        songSafetyTimer = window.setTimeout(fireSongEnd, (audio.duration + 3) * 1000)
+      }
+      songSafetyTimer = window.setTimeout(fireSongEnd, 300000) // 메타데이터 실패 대비 5분 상한
+      audio.play().catch(() => {
+        if (id === playId) fireSongEnd()
+      })
+    }
+
+    function stopSong() {
+      playId++
+      songEndCb = null
+      if (songSafetyTimer) {
+        clearTimeout(songSafetyTimer)
+        songSafetyTimer = null
+      }
+      audioRef.current?.pause()
+    }
+
     // ── 스핀 연출 ──
 
     function startSpin(data: SpinStart) {
@@ -142,15 +199,15 @@ export default function Overlay() {
       }
       resultDisplay.classList.remove('active')
 
-      const unit = data.unitAmount.toLocaleString()
+      const label = data.rouletteType === 'dance' ? '댄스 룰렛' : `${data.unitAmount.toLocaleString()} 룰렛`
       let text: string
       if (isGrouped) {
-        text = `${data.donator}님의 ${unit} 룰렛 (${data.spinIndex + 1}/${data.totalSpins})`
+        text = `${data.donator}님의 ${label} (${data.spinIndex + 1}/${data.totalSpins})`
         if (data.totalBonus > 0) text += ` (보너스 +${data.totalBonus})`
       } else if (data.isBonus) {
-        text = `${data.donator}님의 보너스 룰렛`
+        text = `${data.donator}님의 보너스 ${label}`
       } else {
-        text = `${data.donator}님의 ${unit} 룰렛`
+        text = `${data.donator}님의 ${label}`
       }
       header.textContent = text
 
@@ -161,15 +218,31 @@ export default function Overlay() {
     }
 
     function onSpinDone(data: SpinStart) {
-      const result = data.items[data.targetIndex]?.content ?? ''
+      const result = itemLabel(data.items[data.targetIndex])
       const isGrouped = data.totalSpins > 1
       const isLast = !isGrouped || data.spinIndex >= data.totalSpins - 1
 
-      if (isGrouped) addChip(result, data.isBonus, data.isGuaranteed)
+      if (isGrouped && data.rouletteType === 'amount') addChip(result, data.isBonus, data.isGuaranteed)
 
       if (isLast) {
         resultText.textContent = result
         resultDisplay.classList.add('active')
+      }
+
+      if (data.rouletteType === 'dance' && data.songUrl) {
+        // 댄스: 결과 표시 2초 후 노래 재생, 끝날 때까지 대기 (v1 시맨틱)
+        const url = data.songUrl
+        safeTimeout(() => {
+          playSong(url, () => {
+            if (isLast) {
+              finishAndFadeOut()
+            } else {
+              resultDisplay.classList.remove('active')
+              send({ type: 'roulette:spin-complete' })
+            }
+          })
+        }, 2000)
+      } else if (isLast) {
         safeTimeout(finishAndFadeOut, 3000)
       } else {
         safeTimeout(() => {
@@ -200,6 +273,7 @@ export default function Overlay() {
 
     function hideAll() {
       clearTimers()
+      stopSong()
       container.classList.remove('active', 'fade-out')
       resultDisplay.classList.remove('active')
       chips.innerHTML = ''
@@ -250,6 +324,7 @@ export default function Overlay() {
     return () => {
       closedByUnmount = true
       clearTimers()
+      stopSong()
       slotReset()
       ws?.close()
       document.body.classList.remove('overlay-mode')
@@ -272,6 +347,7 @@ export default function Overlay() {
       <div className="queue-indicator" ref={queueRef}>
         대기: <span ref={queueCountRef}>0</span>개
       </div>
+      <audio ref={audioRef} preload="none" />
     </div>
   )
 }
