@@ -1,7 +1,7 @@
 {
   "name": "chzzk-roulette-pro-frontend",
   "private": true,
-  "version": "2.0.1-dev",
+  "version": "2.0.2-dev",
   "type": "module",
   "scripts": {
     "dev": "vite",
