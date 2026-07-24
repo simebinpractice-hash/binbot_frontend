@@ -223,12 +223,13 @@ export default function Overlay() {
         hasConnectedBefore = true
       }
       ws.onmessage = (ev) => {
-        let msg: { type?: string; queueLength?: number }
+        let msg: { type?: string; queueLength?: number } | null = null
         try {
           msg = JSON.parse(ev.data)
         } catch {
           return
         }
+        if (!msg) return
         if (msg.type === 'roulette:spin-start') startSpin(msg as unknown as SpinStart)
         else if (msg.type === 'roulette:queue-update') updateQueue(msg.queueLength ?? 0)
         else if (msg.type === 'roulette:queue-clear') hideAll()
