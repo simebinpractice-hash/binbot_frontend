@@ -10,6 +10,7 @@ export interface Me {
   is_pro: boolean
   overlay_token: string
   share_token: string
+  is_admin: boolean
 }
 
 const MeContext = createContext<Me | null>(null)
@@ -57,6 +58,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           {nav('/ai-bot', 'AI 챗봇')}
           {nav('/history', '스핀 이력')}
           {nav('/settings', '설정')}
+          {me?.is_admin && nav('/admin', '관리자')}
         </nav>
         <span className="topbar-spacer" />
         <span className="topbar-user">

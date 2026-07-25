@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import Admin from './pages/Admin'
 import AiBot from './pages/AiBot'
 import AuthCallback from './pages/AuthCallback'
 import ChatBot from './pages/ChatBot'
@@ -25,6 +26,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/ai-bot" element={<AiBot />} />
         <Route path="/history" element={<History />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/admin" element={<Admin />} />
         <Route path="/overlay/:token" element={<Overlay />} />
         <Route path="/table/:token" element={<RouletteTable />} />
       </Routes>
