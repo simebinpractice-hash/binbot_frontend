@@ -827,3 +827,33 @@ body.overlay-mode {
 .queue-indicator.active {
   display: block;
 }
+
+/* ══════════ v2.1 추가: select / 스핀 GIF ══════════ */
+
+select {
+  border: 1px solid #2a3140;
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.9rem;
+  font-family: inherit;
+  background: var(--color-input-bg);
+  color: var(--color-text);
+  transition: border-color 0.15s;
+}
+
+select:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+/* 스핀 GIF — 오버레이 슬롯 위에 표시되는 움짤 (수정 금지 구역과 무관한 추가 요소) */
+.spin-gif {
+  display: none;
+  max-height: 150px;
+  max-width: 320px;
+  pointer-events: none;
+}
+
+.spin-gif.active {
+  display: block;
+}

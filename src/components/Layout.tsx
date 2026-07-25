@@ -52,7 +52,10 @@ export default function Layout({ children }: { children: ReactNode }) {
         </Link>
         <nav className="topbar-nav">
           {nav('/dashboard', '대시보드')}
+          {nav('/chat-bot', '채팅봇')}
           {nav('/ai-bot', 'AI 챗봇')}
+          {nav('/history', '스핀 이력')}
+          {nav('/settings', '설정')}
         </nav>
         <span className="topbar-spacer" />
         <span className="topbar-user">

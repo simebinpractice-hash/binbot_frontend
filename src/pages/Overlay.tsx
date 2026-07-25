@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
-import { wsUrl } from '../api/client'
+import { apiUrl, wsUrl } from '../api/client'
 
 // v1 overlay.js/roulette-slot.js 포팅 — OBS 브라우저 소스용 슬롯 오버레이.
 // 애니메이션/타이머는 React 상태 대신 ref + 클로저로 명령형 제어 (프레임 단위 성능).
@@ -45,6 +45,7 @@ export default function Overlay() {
   const queueRef = useRef<HTMLDivElement>(null)
   const queueCountRef = useRef<HTMLSpanElement>(null)
   const audioRef = useRef<HTMLAudioElement>(null)
+  const gifRef = useRef<HTMLImageElement>(null)
 
   useEffect(() => {
     if (!token) return
@@ -68,6 +69,27 @@ export default function Overlay() {
     let animFrame: number | null = null
     let currentGroupId: number | null = null
     let pendingTimers: number[] = []
+    let replaying = false
+
+    // ── 스핀 GIF (오버레이 설정에서 로드) ──
+    let spinGifUrl: string | null = null
+    fetch(apiUrl(`/api/v2/overlay-settings/${token}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        spinGifUrl = d?.spin_gif_url ?? null
+      })
+      .catch(() => {})
+
+    const gif = gifRef.current!
+    function showSpinGif() {
+      if (spinGifUrl) {
+        gif.src = spinGifUrl
+        gif.classList.add('active')
+      }
+    }
+    function hideSpinGif() {
+      gif.classList.remove('active')
+    }
 
     const safeTimeout = (fn: () => void, ms: number) => {
       const id = window.setTimeout(() => {
@@ -212,12 +234,14 @@ export default function Overlay() {
       header.textContent = text
 
       const isFastSpin = isGrouped && !isFirstInGroup
+      showSpinGif()
       safeTimeout(() => {
         slotSpin(data.items, data.targetIndex, isFastSpin, () => onSpinDone(data))
       }, isFastSpin ? 100 : 500)
     }
 
     function onSpinDone(data: SpinStart) {
+      hideSpinGif()
       const result = itemLabel(data.items[data.targetIndex])
       const isGrouped = data.totalSpins > 1
       const isLast = !isGrouped || data.spinIndex >= data.totalSpins - 1
@@ -274,11 +298,64 @@ export default function Overlay() {
     function hideAll() {
       clearTimers()
       stopSong()
+      hideSpinGif()
+      replaying = false
       container.classList.remove('active', 'fade-out')
       resultDisplay.classList.remove('active')
       chips.innerHTML = ''
       slotReset()
       currentGroupId = null
+    }
+
+    // ── 리모컨 (스킵 / 댄스 다시 재생) ──
+
+    function fadeOutOnly(then?: () => void) {
+      container.classList.add('fade-out')
+      safeTimeout(() => {
+        container.classList.remove('active', 'fade-out')
+        resultDisplay.classList.remove('active')
+        chips.innerHTML = ''
+        slotReset()
+        currentGroupId = null
+        then?.()
+      }, 500)
+    }
+
+    function onSkip() {
+      clearTimers()
+      stopSong()
+      hideSpinGif()
+      if (replaying) {
+        // 다시 재생 중이면 큐와 무관 — UI만 정리
+        replaying = false
+        fadeOutOnly(() => send({ type: 'roulette:replay-finished' }))
+      } else {
+        slotReset()
+        finishAndFadeOut() // spin-complete 전송 → 서버가 다음 스핀 진행
+      }
+    }
+
+    function onReplayDance(danceName: string, songUrl: string | null | undefined) {
+      clearTimers()
+      stopSong()
+      slotReset()
+      hideSpinGif()
+      replaying = true
+
+      container.classList.remove('fade-out')
+      container.classList.add('active')
+      header.textContent = `다시 재생: ${danceName}`
+      resultText.textContent = danceName
+      resultDisplay.classList.add('active')
+      chips.innerHTML = ''
+
+      const done = () => {
+        if (!replaying) return
+        replaying = false
+        fadeOutOnly(() => send({ type: 'roulette:replay-finished' }))
+      }
+      if (songUrl) playSong(songUrl, done)
+      else safeTimeout(done, 5000)
     }
 
     function updateQueue(count: number) {
@@ -297,7 +374,12 @@ export default function Overlay() {
         hasConnectedBefore = true
       }
       ws.onmessage = (ev) => {
-        let msg: { type?: string; queueLength?: number } | null = null
+        let msg: {
+          type?: string
+          queueLength?: number
+          danceName?: string
+          songUrl?: string | null
+        } | null = null
         try {
           msg = JSON.parse(ev.data)
         } catch {
@@ -307,6 +389,8 @@ export default function Overlay() {
         if (msg.type === 'roulette:spin-start') startSpin(msg as unknown as SpinStart)
         else if (msg.type === 'roulette:queue-update') updateQueue(msg.queueLength ?? 0)
         else if (msg.type === 'roulette:queue-clear') hideAll()
+        else if (msg.type === 'roulette:skip') onSkip()
+        else if (msg.type === 'roulette:replay-dance') onReplayDance(msg.danceName ?? '', msg.songUrl)
       }
       ws.onclose = () => {
         if (closedByUnmount) return
@@ -334,6 +418,7 @@ export default function Overlay() {
   return (
     <div className="overlay-page">
       <div className="overlay-container" ref={containerRef}>
+        <img className="spin-gif" ref={gifRef} alt="" />
         <div className="slot-header" ref={headerRef} />
         <div className="slot-window">
           <div className="slot-highlight" />

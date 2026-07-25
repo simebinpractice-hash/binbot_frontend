@@ -58,6 +58,7 @@ function DashboardBody() {
         </div>
         <div className="stack">
           <BroadcastCard overlayToken={me.overlay_token} />
+          <QueueRemoteCard />
           <AiPromoCard />
         </div>
       </div>
@@ -140,6 +141,123 @@ function BroadcastCard({ overlayToken }: { overlayToken: string }) {
         )}
       </div>
       {status?.last_error && <div className="alert error">{status.last_error}</div>}
+    </div>
+  )
+}
+
+/* ── 큐 리모컨 ── */
+
+interface QueueStatus {
+  queue_length: number
+  is_spinning: boolean
+  is_replaying: boolean
+  overlay_connected: boolean
+  current_spin: {
+    type: string
+    donator: string
+    result: string
+    spin_index: number
+    total_spins: number
+  } | null
+  last_dance: { dance_name: string; donator: string } | null
+}
+
+function QueueRemoteCard() {
+  const [status, setStatus] = useState<QueueStatus | null>(null)
+  const [message, setMessage] = useState('')
+
+  async function refresh() {
+    try {
+      setStatus(await api<QueueStatus>('/api/v2/roulettes/queue'))
+    } catch {
+      /* 폴링 실패는 조용히 무시 */
+    }
+  }
+
+  useEffect(() => {
+    refresh()
+    const t = setInterval(refresh, 3000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function skip() {
+    setMessage('')
+    try {
+      const r = await api<{ skipped: boolean }>('/api/v2/roulettes/queue/skip', { method: 'POST' })
+      setMessage(r.skipped ? '✅ 현재 스핀을 건너뛰었습니다' : '진행 중인 스핀이 없습니다')
+      refresh()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  async function replay() {
+    setMessage('')
+    try {
+      const r = await api<{ dance_name: string }>('/api/v2/roulettes/queue/replay-dance', { method: 'POST' })
+      setMessage(`💃 "${r.dance_name}" 다시 재생 중`)
+      refresh()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  async function clearAll() {
+    if (!window.confirm('대기 중인 룰렛을 전부 비울까요? 되돌릴 수 없습니다.')) return
+    setMessage('')
+    try {
+      await api('/api/v2/roulettes/queue/clear', { method: 'POST' })
+      setMessage('✅ 큐를 비웠습니다')
+      refresh()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  const cur = status?.current_spin
+  return (
+    <div className="card">
+      <div className="card-header">
+        <div className="card-icon">🕹️</div>
+        <div>
+          <h3 className="card-title">큐 리모컨</h3>
+          <p className="card-desc">방송 중 룰렛 진행을 즉석에서 제어합니다</p>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+        <span className={`pill ${status && status.queue_length > 0 ? 'on' : ''}`}>
+          대기 {status?.queue_length ?? 0}개
+        </span>
+        {status?.is_replaying ? (
+          <span className="pill on">다시 재생 중</span>
+        ) : cur ? (
+          <span className="pill on">
+            {cur.donator} · {cur.result} ({cur.spin_index + 1}/{cur.total_spins})
+          </span>
+        ) : (
+          <span className="pill">진행 중인 스핀 없음</span>
+        )}
+      </div>
+      {status?.last_dance && (
+        <p style={{ fontSize: 12, color: 'var(--color-text-dim)', margin: '0 0 10px' }}>
+          마지막 댄스: {status.last_dance.dance_name} ({status.last_dance.donator}님)
+        </p>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn-small" onClick={skip} disabled={!status?.is_spinning && !status?.is_replaying}>
+          ⏭ 현재 스킵
+        </button>
+        <button className="btn-small" onClick={replay} disabled={!status?.last_dance}>
+          🔁 댄스 다시 재생
+        </button>
+        <button className="btn-small" onClick={clearAll} disabled={!status || status.queue_length === 0}>
+          🗑 큐 비우기
+        </button>
+      </div>
+      {message && <div className={alertClass(message)}>{message}</div>}
     </div>
   )
 }
