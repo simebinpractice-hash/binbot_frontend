@@ -59,6 +59,7 @@ function DashboardBody() {
         <div className="stack">
           <BroadcastCard overlayToken={me.overlay_token} />
           <QueueRemoteCard />
+          <ShareTableCard shareToken={me.share_token} />
           <AiPromoCard />
         </div>
       </div>
@@ -141,6 +142,43 @@ function BroadcastCard({ overlayToken }: { overlayToken: string }) {
         )}
       </div>
       {status?.last_error && <div className="alert error">{status.last_error}</div>}
+    </div>
+  )
+}
+
+/* ── 확률표 공유 ── */
+
+function ShareTableCard({ shareToken }: { shareToken: string }) {
+  const [copied, setCopied] = useState(false)
+  const tableUrl = `${window.location.origin}/table/${shareToken}`
+
+  function copy() {
+    navigator.clipboard.writeText(tableUrl)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <div className="card-icon">📊</div>
+        <div>
+          <h3 className="card-title">확률표 공유</h3>
+          <p className="card-desc">시청자용 공개 확률표 — 카페·공지에 붙여넣으세요</p>
+        </div>
+      </div>
+      <div className="copy-field">
+        <code>{tableUrl}</code>
+        <button className="btn-small" onClick={copy}>
+          {copied ? '✓ 복사됨' : '복사'}
+        </button>
+      </div>
+      <p style={{ fontSize: 12, color: 'var(--color-text-dim)', margin: '8px 0 0' }}>
+        룰렛 설정을 바꾸면 확률표에도 실시간 반영됩니다 ·{' '}
+        <a href={tableUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--color-accent)' }}>
+          미리보기 ↗
+        </a>
+      </p>
     </div>
   )
 }

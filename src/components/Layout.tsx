@@ -9,6 +9,7 @@ export interface Me {
   plan: string
   is_pro: boolean
   overlay_token: string
+  share_token: string
 }
 
 const MeContext = createContext<Me | null>(null)

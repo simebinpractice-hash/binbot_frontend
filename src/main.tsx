@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard'
 import History from './pages/History'
 import Login from './pages/Login'
 import Overlay from './pages/Overlay'
+import RouletteTable from './pages/RouletteTable'
 import Settings from './pages/Settings'
 import './styles.css'
 
@@ -25,6 +26,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="/history" element={<History />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/overlay/:token" element={<Overlay />} />
+        <Route path="/table/:token" element={<RouletteTable />} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>,
