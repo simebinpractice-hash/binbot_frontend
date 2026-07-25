@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { api, wsUrl } from '../api/client'
+import Layout from '../components/Layout'
 
 // AI 챗봇 대시보드 (스펙 §4 M1 + §8)
 // - 브라우저 STT(Web Speech API)로 스트리머 발화를 텍스트화 → WS로 서버 버퍼에 적재
@@ -44,7 +44,17 @@ interface LogRow {
   created_at: string
 }
 
+const alertClass = (msg: string) => `alert ${/^[✅💬🎰💃]/u.test(msg) ? 'ok' : 'error'}`
+
 export default function AiBot() {
+  return (
+    <Layout>
+      <AiBotBody />
+    </Layout>
+  )
+}
+
+function AiBotBody() {
   const [settings, setSettings] = useState<AiSettings | null>(null)
   const [usage, setUsage] = useState<Usage | null>(null)
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null)
@@ -233,7 +243,7 @@ export default function AiBot() {
       const r = await api<{ response?: string; would_send?: boolean; error?: string }>('/api/v2/ai-bot/test', {
         method: 'POST',
       })
-      setTestResult(r.error ? `❌ ${r.error}` : `💬 ${r.response}${r.would_send ? '' : ' (SKIP/필터 — 전송 안 됨)'}`)
+      setTestResult(r.error ? `${r.error}` : `💬 ${r.response}${r.would_send ? '' : ' (SKIP/필터 — 전송 안 됨)'}`)
       reload()
     } catch (e) {
       setTestResult(String(e))
@@ -242,177 +252,229 @@ export default function AiBot() {
 
   if (!settings)
     return (
-      <div className="center-page">
-        <div className="card">
-          {message || '불러오는 중...'}
-          <p>
-            <Link to="/dashboard">← 대시보드</Link>
-          </p>
-        </div>
+      <div className="page">
+        {message ? <div className="alert error">{message}</div> : '불러오는 중...'}
       </div>
     )
 
-  const badge = (on: boolean, label: string) => (
-    <span
-      style={{
-        padding: '2px 10px',
-        borderRadius: 12,
-        fontSize: 13,
-        background: on ? 'var(--color-success)' : 'var(--color-secondary)',
-        color: '#fff',
-      }}
-    >
-      {label}
-    </span>
-  )
+  const usagePct = usage ? Math.min(100, Math.round((usage.call_count / usage.limit) * 100)) : 0
 
   return (
-    <div className="center-page" style={{ padding: '2rem 1rem', justifyContent: 'flex-start' }}>
-      <div className="card" style={{ width: 'min(680px, 100%)' }}>
-        <p style={{ marginTop: 0 }}>
-          <Link to="/dashboard">← 대시보드</Link>
-        </p>
-        <h2 style={{ marginTop: 0 }}>AI 챗봇 ({settings.bot_name})</h2>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          {badge(settings.is_enabled, settings.is_enabled ? '봇 ON' : '봇 OFF')}
-          {badge(wsConnected, wsConnected ? '서버 연결됨' : '서버 연결 안 됨')}
-          {badge(sttState === '듣는 중', `마이크: ${sttState}`)}
-          {engineStatus && badge(engineStatus.running, engineStatus.running ? '엔진 가동' : '엔진 대기')}
-          <button className="btn-primary" onClick={toggleBot}>
-            봇 {settings.is_enabled ? '끄기' : '켜기'}
-          </button>
-        </div>
-        {usage && (
-          <p style={{ fontSize: 14 }}>
-            이번 달 사용량: <strong>{usage.call_count}</strong> / {usage.limit}회 (남은 횟수 {usage.remaining})
-          </p>
-        )}
-        {engineStatus?.last_error && (
-          <p style={{ color: 'var(--color-error)', fontSize: 13 }}>⚠️ {engineStatus.last_error}</p>
-        )}
-        <p style={{ color: 'var(--color-secondary)', fontSize: 13 }}>
-          엔진은 오버레이(OBS)가 열려 있을 때 가동됩니다. 방송 중엔 이 탭을 켜두세요 (백그라운드로 두면 인식이
-          끊길 수 있어 별도 창 권장).
-        </p>
-      </div>
+    <div className="page">
+      <h1 className="page-title">AI 챗봇 · {settings.bot_name}</h1>
+      <p className="page-sub">방송 음성을 알아듣고 맥락에 맞는 채팅을 쳐주는 AI 마스코트</p>
 
-      <div className="card" style={{ width: 'min(680px, 100%)' }}>
-        <h3 style={{ marginTop: 0 }}>🎙️ 마이크 (음성 → 텍스트)</h3>
-        <button className="btn-primary" onClick={sttOn ? stopStt : startStt}>
-          {sttOn ? '음성 인식 중지' : '음성 인식 시작'}
-        </button>
-        <div style={{ marginTop: 12, fontSize: 14 }}>
-          {transcripts.length === 0 && !interim && (
-            <p style={{ color: 'var(--color-secondary)' }}>인식된 발화가 여기에 표시됩니다.</p>
-          )}
-          {transcripts.map((t, i) => (
-            <div key={i}>· {t}</div>
-          ))}
-          {interim && <div style={{ opacity: 0.5 }}>· {interim}…</div>}
-        </div>
-      </div>
-
-      <div className="card" style={{ width: 'min(680px, 100%)' }}>
-        <h3 style={{ marginTop: 0 }}>설정</h3>
-        <div className="form-row">
-          <label>
-            봇 이름 (호명용)
-            <input value={settings.bot_name} onChange={(e) => setSettings({ ...settings, bot_name: e.target.value })} />
-          </label>
-          <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <input
-              type="checkbox"
-              checked={settings.use_prefix}
-              onChange={(e) => setSettings({ ...settings, use_prefix: e.target.checked })}
-            />
-            [{settings.bot_name}] 프리픽스
-          </label>
-        </div>
-        <label style={{ display: 'block', fontSize: 14 }}>
-          페르소나
-          <textarea
-            value={settings.persona}
-            onChange={(e) => setSettings({ ...settings, persona: e.target.value })}
-            rows={4}
-            style={{ width: '100%', marginTop: 4 }}
-            placeholder="예: 시메빈 방송의 마스코트. 장난기 많고 게임을 좋아함. 반말 채팅체를 쓴다."
-          />
-        </label>
-        <div className="form-row" style={{ marginTop: 8 }}>
-          <label>
-            최소 쿨다운(초)
-            <input
-              type="number"
-              min={10}
-              value={settings.min_interval_sec}
-              onChange={(e) => setSettings({ ...settings, min_interval_sec: Number(e.target.value) })}
-            />
-          </label>
-          <label>
-            침묵 기준(분)
-            <input
-              type="number"
-              min={1}
-              value={settings.silence_threshold_min}
-              onChange={(e) => setSettings({ ...settings, silence_threshold_min: Number(e.target.value) })}
-            />
-          </label>
-          <label>
-            주기 리액션(분)
-            <input
-              type="number"
-              min={1}
-              value={settings.periodic_interval_min}
-              onChange={(e) => setSettings({ ...settings, periodic_interval_min: Number(e.target.value) })}
-            />
-          </label>
-          <label>
-            시간당 상한
-            <input
-              type="number"
-              min={1}
-              value={settings.max_per_hour}
-              onChange={(e) => setSettings({ ...settings, max_per_hour: Number(e.target.value) })}
-            />
-          </label>
-        </div>
-        <label style={{ display: 'block', fontSize: 14, marginTop: 8 }}>
-          금칙어 (콤마 구분)
-          <input
-            value={settings.banned_words}
-            onChange={(e) => setSettings({ ...settings, banned_words: e.target.value })}
-            style={{ width: '100%', marginTop: 4 }}
-          />
-        </label>
-        <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="btn-primary" onClick={saveSettings}>
-            저장
-          </button>
-          <button className="btn-small" onClick={runTest}>
-            🧪 테스트 생성 (전송 안 함)
-          </button>
-          {message && <span style={{ fontSize: 13 }}>{message}</span>}
-        </div>
-        {testResult && <p style={{ marginBottom: 0 }}>{testResult}</p>}
-      </div>
-
-      <div className="card" style={{ width: 'min(680px, 100%)' }}>
-        <h3 style={{ marginTop: 0 }}>최근 AI 발화 로그</h3>
-        {logs.length === 0 ? (
-          <p style={{ color: 'var(--color-secondary)', fontSize: 14 }}>아직 로그가 없습니다.</p>
-        ) : (
-          <div style={{ fontSize: 13 }}>
-            {logs.map((l) => (
-              <div key={l.id} style={{ padding: '4px 0', borderBottom: '1px solid var(--color-border)' }}>
-                <span style={{ opacity: 0.6 }}>
-                  [{l.trigger_type}] {l.was_sent ? '전송됨' : '미전송'} ·{' '}
-                  {new Date(l.created_at).toLocaleTimeString()}
-                </span>
-                <div>{l.response || '(없음)'}</div>
+      <div className="page-grid">
+        <div className="stack">
+          {/* 마이크 */}
+          <div className="card">
+            <div className="card-header">
+              <div className="card-icon">🎙️</div>
+              <div>
+                <h3 className="card-title">마이크 (음성 → 텍스트)</h3>
+                <p className="card-desc">방송 중 이 탭을 켜두세요 · 백그라운드로 두면 끊길 수 있어 별도 창 권장</p>
               </div>
-            ))}
+              <span className="spacer" />
+              <span className={`pill ${sttState === '듣는 중' ? 'on' : ''}`}>{sttState}</span>
+            </div>
+            <button className="btn-primary" onClick={sttOn ? stopStt : startStt}>
+              {sttOn ? '음성 인식 중지' : '음성 인식 시작'}
+            </button>
+            <div style={{ marginTop: 14, fontSize: 14, lineHeight: 1.7 }}>
+              {transcripts.length === 0 && !interim && (
+                <div className="empty" style={{ padding: '18px 0' }}>
+                  인식된 발화가 여기에 표시됩니다
+                </div>
+              )}
+              {transcripts.map((t, i) => (
+                <div key={i}>· {t}</div>
+              ))}
+              {interim && <div style={{ opacity: 0.45 }}>· {interim}…</div>}
+            </div>
           </div>
-        )}
+
+          {/* 설정 */}
+          <div className="card">
+            <div className="card-header">
+              <div className="card-icon">⚙️</div>
+              <div>
+                <h3 className="card-title">봇 설정</h3>
+                <p className="card-desc">페르소나와 반응 빈도를 조절하세요</p>
+              </div>
+            </div>
+            <div className="form-row">
+              <label>
+                봇 이름 (호명용)
+                <input value={settings.bot_name} onChange={(e) => setSettings({ ...settings, bot_name: e.target.value })} />
+              </label>
+              <label>
+                [{settings.bot_name}] 프리픽스
+                <span className="switch" style={{ marginTop: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.use_prefix}
+                    onChange={(e) => setSettings({ ...settings, use_prefix: e.target.checked })}
+                  />
+                  <i />
+                </span>
+              </label>
+            </div>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--color-text-dim)' }}>
+              페르소나
+              <textarea
+                value={settings.persona}
+                onChange={(e) => setSettings({ ...settings, persona: e.target.value })}
+                rows={4}
+                style={{ width: '100%', marginTop: 6 }}
+                placeholder="예: 시메빈 방송의 마스코트. 장난기 많고 게임을 좋아함. 반말 채팅체를 쓴다."
+              />
+            </label>
+            <div className="form-row" style={{ marginTop: 10 }}>
+              <label>
+                최소 쿨다운(초)
+                <input
+                  type="number"
+                  min={10}
+                  value={settings.min_interval_sec}
+                  onChange={(e) => setSettings({ ...settings, min_interval_sec: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                침묵 기준(분)
+                <input
+                  type="number"
+                  min={1}
+                  value={settings.silence_threshold_min}
+                  onChange={(e) => setSettings({ ...settings, silence_threshold_min: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                주기 리액션(분)
+                <input
+                  type="number"
+                  min={1}
+                  value={settings.periodic_interval_min}
+                  onChange={(e) => setSettings({ ...settings, periodic_interval_min: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                시간당 상한
+                <input
+                  type="number"
+                  min={1}
+                  value={settings.max_per_hour}
+                  onChange={(e) => setSettings({ ...settings, max_per_hour: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--color-text-dim)', marginTop: 8 }}>
+              금칙어 (콤마 구분)
+              <input
+                value={settings.banned_words}
+                onChange={(e) => setSettings({ ...settings, banned_words: e.target.value })}
+                style={{ width: '100%', marginTop: 6 }}
+              />
+            </label>
+            <div style={{ display: 'flex', gap: 8, marginTop: 14, alignItems: 'center' }}>
+              <button className="btn-primary" onClick={saveSettings}>
+                저장
+              </button>
+            </div>
+            {message && <div className={alertClass(message)}>{message}</div>}
+          </div>
+        </div>
+
+        <div className="stack">
+          {/* 상태 */}
+          <div className="card">
+            <div className="card-header">
+              <div className="card-icon">🤖</div>
+              <div>
+                <h3 className="card-title">봇 상태</h3>
+                <p className="card-desc">엔진은 오버레이(OBS)가 열려 있을 때 가동됩니다</p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+              <span className={`pill ${settings.is_enabled ? 'on' : ''}`}>봇 {settings.is_enabled ? 'ON' : 'OFF'}</span>
+              <span className={`pill ${wsConnected ? 'on' : ''}`}>서버 {wsConnected ? '연결됨' : '끊김'}</span>
+              {engineStatus && (
+                <span className={`pill ${engineStatus.running ? 'on' : ''}`}>
+                  엔진 {engineStatus.running ? '가동' : '대기'}
+                </span>
+              )}
+            </div>
+            <button className="btn-primary" style={{ width: '100%' }} onClick={toggleBot}>
+              봇 {settings.is_enabled ? '끄기' : '켜기'}
+            </button>
+
+            {usage && (
+              <div style={{ marginTop: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}>
+                  <span style={{ color: 'var(--color-text-dim)', fontWeight: 700 }}>이번 달 사용량</span>
+                  <span>
+                    {usage.call_count} / {usage.limit}회
+                  </span>
+                </div>
+                <div className="progress">
+                  <i style={{ width: `${usagePct}%` }} />
+                </div>
+              </div>
+            )}
+
+            {engineStatus && (
+              <div className="stat-row" style={{ marginTop: 16 }}>
+                <div className="stat">
+                  <b>{engineStatus.transcript_count}</b>
+                  <span>발화 버퍼</span>
+                </div>
+                <div className="stat">
+                  <b>{engineStatus.chat_count}</b>
+                  <span>채팅 버퍼</span>
+                </div>
+                <div className="stat">
+                  <b>{engineStatus.sent_this_hour}</b>
+                  <span>시간당 발화</span>
+                </div>
+              </div>
+            )}
+
+            {engineStatus?.last_error && <div className="alert error">{engineStatus.last_error}</div>}
+
+            <div style={{ marginTop: 14 }}>
+              <button className="btn-small" style={{ width: '100%' }} onClick={runTest}>
+                🧪 테스트 생성 (전송 안 함)
+              </button>
+              {testResult && <div className={alertClass(testResult)}>{testResult}</div>}
+            </div>
+          </div>
+
+          {/* 로그 */}
+          <div className="card">
+            <div className="card-header">
+              <div className="card-icon">📜</div>
+              <div>
+                <h3 className="card-title">최근 AI 발화</h3>
+                <p className="card-desc">SKIP 포함 전체 생성 기록</p>
+              </div>
+            </div>
+            {logs.length === 0 ? (
+              <div className="empty">아직 로그가 없습니다</div>
+            ) : (
+              <div>
+                {logs.map((l) => (
+                  <div key={l.id} className="log-row">
+                    <div className="log-meta">
+                      <span className="log-tag">{l.trigger_type}</span>
+                      <span>{l.was_sent ? '전송됨' : '미전송'}</span>
+                      <span>{new Date(l.created_at).toLocaleTimeString()}</span>
+                    </div>
+                    {l.response || '(없음)'}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   )
