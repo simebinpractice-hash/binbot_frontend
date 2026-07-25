@@ -53,8 +53,7 @@ function DashboardBody() {
       <p className="page-sub">{me.nickname || me.chzzk_channel_id}님의 방송 도구를 관리하세요</p>
       <div className="page-grid">
         <div className="stack">
-          <RouletteSection />
-          <DanceSection />
+          <RouletteManagerCard />
         </div>
         <div className="stack">
           <BroadcastCard overlayToken={me.overlay_token} />
@@ -324,9 +323,35 @@ function AiPromoCard() {
 
 /* ── 금액 룰렛 ── */
 
-function RouletteSection() {
+/* ── 룰렛 관리 카드 (탭: 후원 룰렛 / 댄스룰렛) ── */
+
+function RouletteManagerCard() {
+  const [tab, setTab] = useState<'amount' | 'dance'>('amount')
+
+  return (
+    <div className="card">
+      <div className="tabs">
+        <button className={`tab ${tab === 'amount' ? 'active' : ''}`} onClick={() => setTab('amount')}>
+          🎰 후원 룰렛
+        </button>
+        <button className={`tab ${tab === 'dance' ? 'active' : ''}`} onClick={() => setTab('dance')}>
+          💃 댄스룰렛
+        </button>
+      </div>
+      <div style={{ display: tab === 'amount' ? 'block' : 'none' }}>
+        <AmountTab />
+      </div>
+      <div style={{ display: tab === 'dance' ? 'block' : 'none' }}>
+        <DanceTab />
+      </div>
+    </div>
+  )
+}
+
+function AmountTab() {
   const [roulettes, setRoulettes] = useState<Roulette[] | null>(null)
   const [message, setMessage] = useState('')
+  const [openId, setOpenId] = useState<number | null>(null)
 
   async function reload() {
     try {
@@ -363,14 +388,10 @@ function RouletteSection() {
   }
 
   return (
-    <div className="card">
-      <div className="card-header">
-        <div className="card-icon">🎰</div>
-        <div>
-          <h3 className="card-title">후원 룰렛</h3>
-          <p className="card-desc">후원 금액 ÷ 기준 금액만큼 연속으로 돌아갑니다</p>
-        </div>
-      </div>
+    <div>
+      <p className="card-desc" style={{ margin: '0 0 4px' }}>
+        후원 금액 ÷ 기준 금액만큼 연속으로 돌아갑니다 · 룰렛을 누르면 수정할 수 있어요
+      </p>
       {roulettes === null ? (
         <div className="empty">불러오는 중...</div>
       ) : roulettes.length === 0 ? (
@@ -385,14 +406,28 @@ function RouletteSection() {
         </div>
       ) : (
         <>
-          {roulettes.map((r, idx) => (
-            <div
-              key={r.id}
-              style={idx > 0 ? { borderTop: '1px solid var(--color-border)', paddingTop: 16, marginTop: 16 } : {}}
-            >
-              <RouletteEditor initial={r} onChanged={reload} />
-            </div>
-          ))}
+          {roulettes.map((r) => {
+            const open = openId === r.id
+            return (
+              <div key={r.id} className={`acc ${open ? 'open' : ''}`}>
+                <div className="acc-head" onClick={() => setOpenId(open ? null : r.id)}>
+                  <span className="acc-emoji">🎰</span>
+                  <span className="acc-title">{r.title}</span>
+                  <span className="acc-meta">
+                    {r.amount.toLocaleString()}원 · 항목 {r.items.length}개
+                  </span>
+                  <span style={{ flex: 1 }} />
+                  <span className={`pill ${r.is_active ? 'on' : ''}`}>{r.is_active ? '활성' : '꺼짐'}</span>
+                  <span className="chev">{open ? '▾' : '▸'}</span>
+                </div>
+                {open && (
+                  <div className="acc-body">
+                    <RouletteEditor initial={r} onChanged={reload} />
+                  </div>
+                )}
+              </div>
+            )
+          })}
           <div style={{ marginTop: 14 }}>
             <button className="btn-small" onClick={createDefault}>
               + 새 룰렛 추가
@@ -636,10 +671,11 @@ interface DanceData {
   storage_configured: boolean
 }
 
-function DanceSection() {
+function DanceTab() {
   const [data, setData] = useState<DanceData | null>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [openId, setOpenId] = useState<number | null>(null)
 
   async function reload() {
     try {
@@ -679,21 +715,16 @@ function DanceSection() {
   }
 
   return (
-    <div className="card">
-      <div className="card-header">
-        <div className="card-icon">💃</div>
-        <div>
-          <h3 className="card-title">댄스 룰렛</h3>
-          <p className="card-desc">트리거 문구로 시작하는 후원이 오면 발동 · 당첨곡 자동 재생</p>
-        </div>
-      </div>
-
+    <div>
+      <p className="card-desc" style={{ margin: '0 0 4px' }}>
+        트리거 문구로 시작하는 후원이 오면 발동 · 룰렛을 누르면 수정할 수 있어요
+      </p>
       {data === null ? (
         <div className="empty">불러오는 중...</div>
       ) : (
         <>
           {!data.storage_configured && (
-            <div className="alert error" style={{ marginTop: 0, marginBottom: 12 }}>
+            <div className="alert error" style={{ marginTop: 8, marginBottom: 12 }}>
               노래 저장소(R2)가 설정되지 않아 파일 업로드가 비활성입니다
             </div>
           )}
@@ -702,27 +733,47 @@ function DanceSection() {
             <div className="empty">
               <span className="big">💃</span>
               아직 댄스룰렛이 없습니다. 트리거 문구별로 여러 개 만들 수 있어요.
+              <div style={{ marginTop: 14 }}>
+                <button className="btn-primary" onClick={addRoulette} disabled={busy}>
+                  댄스룰렛 만들기
+                </button>
+              </div>
             </div>
           ) : (
-            data.roulettes.map((r, idx) => (
-              <div
-                key={r.id}
-                style={idx > 0 ? { borderTop: '1px solid var(--color-border)', paddingTop: 16, marginTop: 16 } : {}}
-              >
-                <DanceRouletteEditor
-                  initial={r}
-                  storageOk={data.storage_configured}
-                  onChanged={reload}
-                />
+            <>
+              {data.roulettes.map((r) => {
+                const open = openId === r.id
+                return (
+                  <div key={r.id} className={`acc ${open ? 'open' : ''}`}>
+                    <div className="acc-head" onClick={() => setOpenId(open ? null : r.id)}>
+                      <span className="acc-emoji">💃</span>
+                      <span className="acc-title">{r.title}</span>
+                      <span className="acc-meta">
+                        "{r.trigger_text}" · {r.amount.toLocaleString()}원 · 노래 {r.items.length}곡
+                      </span>
+                      <span style={{ flex: 1 }} />
+                      <span className={`pill ${r.is_active ? 'on' : ''}`}>{r.is_active ? '활성' : '꺼짐'}</span>
+                      <span className="chev">{open ? '▾' : '▸'}</span>
+                    </div>
+                    {open && (
+                      <div className="acc-body">
+                        <DanceRouletteEditor
+                          initial={r}
+                          storageOk={data.storage_configured}
+                          onChanged={reload}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+              <div style={{ marginTop: 14 }}>
+                <button className="btn-small" onClick={addRoulette} disabled={busy}>
+                  + 댄스룰렛 추가
+                </button>
               </div>
-            ))
+            </>
           )}
-
-          <div style={{ marginTop: 14 }}>
-            <button className="btn-small" onClick={addRoulette} disabled={busy}>
-              + 댄스룰렛 추가
-            </button>
-          </div>
           {message && <div className={alertClass(message)}>{message}</div>}
         </>
       )}
