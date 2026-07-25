@@ -18,10 +18,19 @@ interface TableRoulette {
   items: TableItem[]
 }
 
+interface TableDance {
+  title: string
+  trigger_text: string
+  amount: number
+  bonus_every: number
+  bonus_spins: number
+  items: string[]
+}
+
 interface TableData {
   streamer: string
   amount_roulettes: TableRoulette[]
-  dance: { amount: number; bonus_every: number; bonus_spins: number; items: string[] } | null
+  dance_roulettes: TableDance[]
 }
 
 const BAR_COLORS = ['#00de9b', '#7c5cbf', '#e9a045', '#45a0e9', '#e94560', '#45e9d5', '#e945d5', '#a3e945']
@@ -90,12 +99,12 @@ export default function RouletteTable() {
               · 금액의 배수만큼 연속 스핀
             </li>
           )}
-          {data.dance && (
-            <li>
-              <b style={{ color: 'var(--color-text)' }}>댄스 룰렛</b> — {data.dance.amount.toLocaleString()}원
-              이상 후원 + 메시지를 <b style={{ color: 'var(--color-accent)' }}>"댄스룰렛"</b>으로 시작
+          {data.dance_roulettes.map((d) => (
+            <li key={d.trigger_text}>
+              <b style={{ color: 'var(--color-text)' }}>{d.title}</b> — {d.amount.toLocaleString()}원 이상
+              후원 + 메시지를 <b style={{ color: 'var(--color-accent)' }}>"{d.trigger_text}"</b>으로 시작
             </li>
-          )}
+          ))}
         </ul>
       </div>
 
@@ -103,15 +112,15 @@ export default function RouletteTable() {
         <RouletteCard key={r.title + r.amount} roulette={r} />
       ))}
 
-      {data.dance && (
-        <div className="card" style={{ marginBottom: 16 }}>
+      {data.dance_roulettes.map((d) => (
+        <div className="card" style={{ marginBottom: 16 }} key={d.trigger_text}>
           <div className="card-header">
             <div className="card-icon">💃</div>
             <div>
-              <h3 className="card-title">댄스 룰렛</h3>
+              <h3 className="card-title">{d.title}</h3>
               <p className="card-desc">
-                {data.dance.amount.toLocaleString()}원 · 균등 확률 (1/{data.dance.items.length}) · 보너스:{' '}
-                {bonusLabel(data.dance.bonus_every, data.dance.bonus_spins)}
+                "{d.trigger_text}" · {d.amount.toLocaleString()}원 · 균등 확률 (1/{d.items.length}) · 보너스:{' '}
+                {bonusLabel(d.bonus_every, d.bonus_spins)}
               </p>
             </div>
           </div>
@@ -123,7 +132,7 @@ export default function RouletteTable() {
               </tr>
             </thead>
             <tbody>
-              {data.dance.items.map((name, i) => (
+              {d.items.map((name, i) => (
                 <tr key={i}>
                   <td style={{ color: 'var(--color-text-dim)' }}>{i + 1}</td>
                   <td>{name}</td>
@@ -132,7 +141,7 @@ export default function RouletteTable() {
             </tbody>
           </table>
         </div>
-      )}
+      ))}
 
       <p style={{ textAlign: 'center', fontSize: 12, color: 'var(--color-text-dim)', margin: '24px 0' }}>
         powered by 빈봇

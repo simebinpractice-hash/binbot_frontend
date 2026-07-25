@@ -343,8 +343,19 @@ function RouletteSection() {
 
   async function createDefault() {
     setMessage('')
+    // 이미 쓰는 금액과 겹치지 않는 기준 금액으로 생성 (금액은 유저당 유니크)
+    const used = new Set((roulettes ?? []).map((r) => r.amount))
+    let amount = DEFAULT_ROULETTE.amount
+    while (used.has(amount)) amount += 1000
     try {
-      await api('/api/v2/roulettes', { method: 'POST', body: JSON.stringify(DEFAULT_ROULETTE) })
+      await api('/api/v2/roulettes', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...DEFAULT_ROULETTE,
+          amount,
+          title: used.size === 0 ? DEFAULT_ROULETTE.title : `${amount.toLocaleString()}원 룰렛`,
+        }),
+      })
       await reload()
     } catch (e) {
       setMessage(String(e))
@@ -373,7 +384,21 @@ function RouletteSection() {
           </div>
         </div>
       ) : (
-        roulettes.map((r) => <RouletteEditor key={r.id} initial={r} onChanged={reload} />)
+        <>
+          {roulettes.map((r, idx) => (
+            <div
+              key={r.id}
+              style={idx > 0 ? { borderTop: '1px solid var(--color-border)', paddingTop: 16, marginTop: 16 } : {}}
+            >
+              <RouletteEditor initial={r} onChanged={reload} />
+            </div>
+          ))}
+          <div style={{ marginTop: 14 }}>
+            <button className="btn-small" onClick={createDefault}>
+              + 새 룰렛 추가
+            </button>
+          </div>
+        </>
       )}
       {message && <div className={alertClass(message)}>{message}</div>}
     </div>
@@ -585,7 +610,7 @@ function RouletteEditor({ initial, onChanged }: { initial: Roulette; onChanged: 
   )
 }
 
-/* ── 댄스 룰렛 ── */
+/* ── 댄스 룰렛 (다중) ── */
 
 interface DanceItem {
   id: number
@@ -595,18 +620,26 @@ interface DanceItem {
   sort_order: number
 }
 
-interface DanceData {
-  settings: { amount: number; bonus_every: number; bonus_spins: number }
+interface DanceRoulette {
+  id: number
+  title: string
+  trigger_text: string
+  amount: number
+  bonus_every: number
+  bonus_spins: number
+  is_active: boolean
   items: DanceItem[]
+}
+
+interface DanceData {
+  roulettes: DanceRoulette[]
   storage_configured: boolean
 }
 
 function DanceSection() {
   const [data, setData] = useState<DanceData | null>(null)
   const [message, setMessage] = useState('')
-  const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
 
   async function reload() {
     try {
@@ -621,75 +654,27 @@ function DanceSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  async function saveSettings() {
-    if (!data) return
+  async function addRoulette() {
     setBusy(true)
     setMessage('')
     try {
-      await api('/api/v2/dance/settings', { method: 'PUT', body: JSON.stringify(data.settings) })
-      setMessage('✅ 저장됨')
-    } catch (e) {
-      setMessage(String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function addItem() {
-    if (!newName.trim()) return
-    setBusy(true)
-    setMessage('')
-    try {
-      const form = new FormData()
-      form.append('dance_name', newName.trim())
-      const file = fileRef.current?.files?.[0]
-      if (file) form.append('song', file)
-      await apiForm('/api/v2/dance/items', form)
-      setNewName('')
-      if (fileRef.current) fileRef.current.value = ''
-      await reload()
-    } catch (e) {
-      setMessage(String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function toggleActive(item: DanceItem) {
-    const form = new FormData()
-    form.append('is_active', String(!item.is_active))
-    try {
-      await apiForm(`/api/v2/dance/items/${item.id}`, form, 'PUT')
-      await reload()
-    } catch (e) {
-      setMessage(String(e))
-    }
-  }
-
-  async function removeItem(item: DanceItem) {
-    if (!window.confirm(`"${item.dance_name}" 항목을 삭제할까요?`)) return
-    try {
-      await api(`/api/v2/dance/items/${item.id}`, { method: 'DELETE' })
-      await reload()
-    } catch (e) {
-      setMessage(String(e))
-    }
-  }
-
-  async function testSpin() {
-    setMessage('')
-    try {
-      const r = await api<{ total_spins: number; overlay_connected: boolean }>('/api/v2/dance/test-spin', {
+      const n = (data?.roulettes.length ?? 0) + 1
+      await api('/api/v2/dance/roulettes', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          title: n === 1 ? '댄스룰렛' : `댄스룰렛 ${n}`,
+          trigger_text: n === 1 ? '댄스룰렛' : `댄스룰렛${n}`,
+          amount: 10000,
+          bonus_every: 0,
+          bonus_spins: 0,
+          is_active: true,
+        }),
       })
-      setMessage(
-        r.overlay_connected
-          ? `💃 ${r.total_spins}연차 댄스 스핀 시작 — 오버레이를 확인하세요!`
-          : `큐에 등록됨 — 오버레이가 연결되면 돌아갑니다`,
-      )
+      await reload()
     } catch (e) {
       setMessage(String(e))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -699,7 +684,7 @@ function DanceSection() {
         <div className="card-icon">💃</div>
         <div>
           <h3 className="card-title">댄스 룰렛</h3>
-          <p className="card-desc">"댄스룰렛"으로 시작하는 후원이 오면 발동 · 당첨곡 자동 재생</p>
+          <p className="card-desc">트리거 문구로 시작하는 후원이 오면 발동 · 당첨곡 자동 재생</p>
         </div>
       </div>
 
@@ -713,108 +698,269 @@ function DanceSection() {
             </div>
           )}
 
-          <div className="form-row">
-            <label>
-              기준 금액(원)
-              <input
-                type="number"
-                min={100}
-                value={data.settings.amount}
-                onChange={(e) =>
-                  setData({ ...data, settings: { ...data.settings, amount: Number(e.target.value) } })
-                }
-              />
-            </label>
-            <label>
-              보너스 조건(연차)
-              <input
-                type="number"
-                min={0}
-                value={data.settings.bonus_every}
-                onChange={(e) =>
-                  setData({ ...data, settings: { ...data.settings, bonus_every: Number(e.target.value) } })
-                }
-              />
-            </label>
-            <label>
-              보너스 스핀
-              <input
-                type="number"
-                min={0}
-                value={data.settings.bonus_spins}
-                onChange={(e) =>
-                  setData({ ...data, settings: { ...data.settings, bonus_spins: Number(e.target.value) } })
-                }
-              />
-            </label>
-            <label style={{ justifyContent: 'flex-end' }}>
-              &nbsp;
-              <button className="btn-small" onClick={saveSettings} disabled={busy}>
-                설정 저장
-              </button>
-            </label>
-          </div>
-
-          {data.items.length === 0 ? (
+          {data.roulettes.length === 0 ? (
             <div className="empty">
               <span className="big">💃</span>
-              등록된 댄스가 없습니다. 아래에서 이름과 노래를 추가하세요.
+              아직 댄스룰렛이 없습니다. 트리거 문구별로 여러 개 만들 수 있어요.
             </div>
           ) : (
-            <table className="items-table">
-              <thead>
-                <tr>
-                  <th>댄스</th>
-                  <th>노래</th>
-                  <th>활성</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.dance_name}</td>
-                    <td>{item.has_song ? '🎵' : '—'}</td>
-                    <td>
-                      <span className="switch">
-                        <input
-                          type="checkbox"
-                          checked={item.is_active}
-                          onChange={() => toggleActive(item)}
-                        />
-                        <i />
-                      </span>
-                    </td>
-                    <td>
-                      <button className="btn-small" onClick={() => removeItem(item)}>
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            data.roulettes.map((r, idx) => (
+              <div
+                key={r.id}
+                style={idx > 0 ? { borderTop: '1px solid var(--color-border)', paddingTop: 16, marginTop: 16 } : {}}
+              >
+                <DanceRouletteEditor
+                  initial={r}
+                  storageOk={data.storage_configured}
+                  onChanged={reload}
+                />
+              </div>
+            ))
           )}
 
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
-            <input
-              placeholder="댄스 이름"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              style={{ width: 130 }}
-            />
-            <input type="file" accept="audio/*" ref={fileRef} disabled={!data.storage_configured} />
-            <button className="btn-small" onClick={addItem} disabled={busy || !newName.trim()}>
-              + 추가
-            </button>
-            <span style={{ flex: 1 }} />
-            <button className="btn-primary" onClick={testSpin} disabled={busy || data.items.length === 0}>
-              테스트 스핀
+          <div style={{ marginTop: 14 }}>
+            <button className="btn-small" onClick={addRoulette} disabled={busy}>
+              + 댄스룰렛 추가
             </button>
           </div>
           {message && <div className={alertClass(message)}>{message}</div>}
         </>
       )}
+    </div>
+  )
+}
+
+function DanceRouletteEditor({
+  initial,
+  storageOk,
+  onChanged,
+}: {
+  initial: DanceRoulette
+  storageOk: boolean
+  onChanged: () => void
+}) {
+  const [form, setForm] = useState<DanceRoulette>(initial)
+  const [message, setMessage] = useState('')
+  const [newName, setNewName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  // 상위 reload로 서버 상태가 갱신되면(노래 추가/삭제 등) 폼도 동기화
+  useEffect(() => {
+    setForm(initial)
+  }, [initial])
+
+  async function save() {
+    setBusy(true)
+    setMessage('')
+    try {
+      await api(`/api/v2/dance/roulettes/${form.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: form.title,
+          trigger_text: form.trigger_text,
+          amount: form.amount,
+          bonus_every: form.bonus_every,
+          bonus_spins: form.bonus_spins,
+          is_active: form.is_active,
+        }),
+      })
+      setMessage('✅ 저장됨')
+      onChanged()
+    } catch (e) {
+      setMessage(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeRoulette() {
+    if (!window.confirm(`"${form.title}" 댄스룰렛과 등록된 노래를 모두 삭제할까요?`)) return
+    setBusy(true)
+    try {
+      await api(`/api/v2/dance/roulettes/${form.id}`, { method: 'DELETE' })
+      onChanged()
+    } catch (e) {
+      setMessage(String(e))
+      setBusy(false)
+    }
+  }
+
+  async function addItem() {
+    if (!newName.trim()) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const fd = new FormData()
+      fd.append('dance_name', newName.trim())
+      const file = fileRef.current?.files?.[0]
+      if (file) fd.append('song', file)
+      await apiForm(`/api/v2/dance/roulettes/${form.id}/items`, fd)
+      setNewName('')
+      if (fileRef.current) fileRef.current.value = ''
+      onChanged()
+    } catch (e) {
+      setMessage(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleItem(item: DanceItem) {
+    const fd = new FormData()
+    fd.append('is_active', String(!item.is_active))
+    try {
+      await apiForm(`/api/v2/dance/items/${item.id}`, fd, 'PUT')
+      onChanged()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  async function removeItem(item: DanceItem) {
+    if (!window.confirm(`"${item.dance_name}" 항목을 삭제할까요?`)) return
+    try {
+      await api(`/api/v2/dance/items/${item.id}`, { method: 'DELETE' })
+      onChanged()
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  async function testSpin() {
+    setMessage('')
+    try {
+      const r = await api<{ total_spins: number; overlay_connected: boolean }>('/api/v2/dance/test-spin', {
+        method: 'POST',
+        body: JSON.stringify({ roulette_id: form.id }),
+      })
+      setMessage(
+        r.overlay_connected
+          ? `💃 ${r.total_spins}연차 댄스 스핀 시작 — 오버레이를 확인하세요!`
+          : `큐에 등록됨 — 오버레이가 연결되면 돌아갑니다`,
+      )
+    } catch (e) {
+      setMessage(String(e))
+    }
+  }
+
+  return (
+    <div>
+      <div className="form-row">
+        <label>
+          이름
+          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        </label>
+        <label>
+          트리거 문구
+          <input
+            value={form.trigger_text}
+            maxLength={50}
+            onChange={(e) => setForm({ ...form, trigger_text: e.target.value })}
+          />
+        </label>
+        <label>
+          기준 금액(원)
+          <input
+            type="number"
+            min={100}
+            value={form.amount}
+            onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          보너스 조건(연차)
+          <input
+            type="number"
+            min={0}
+            value={form.bonus_every}
+            onChange={(e) => setForm({ ...form, bonus_every: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          보너스 스핀
+          <input
+            type="number"
+            min={0}
+            value={form.bonus_spins}
+            onChange={(e) => setForm({ ...form, bonus_spins: Number(e.target.value) })}
+          />
+        </label>
+        <label style={{ justifyContent: 'flex-end' }}>
+          활성
+          <span className="switch">
+            <input
+              type="checkbox"
+              checked={form.is_active}
+              onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
+            />
+            <i />
+          </span>
+        </label>
+      </div>
+      <p style={{ fontSize: 12, color: 'var(--color-text-dim)', margin: '4px 0 10px' }}>
+        후원 메시지가 <b style={{ color: 'var(--color-accent)' }}>"{form.trigger_text}"</b>로 시작하고{' '}
+        {form.amount.toLocaleString()}원 이상이면 발동합니다
+      </p>
+
+      {form.items.length > 0 && (
+        <table className="items-table">
+          <thead>
+            <tr>
+              <th>댄스</th>
+              <th>노래</th>
+              <th>활성</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {form.items.map((item) => (
+              <tr key={item.id}>
+                <td>{item.dance_name}</td>
+                <td>{item.has_song ? '🎵' : '—'}</td>
+                <td>
+                  <span className="switch">
+                    <input type="checkbox" checked={item.is_active} onChange={() => toggleItem(item)} />
+                    <i />
+                  </span>
+                </td>
+                <td>
+                  <button className="btn-small" onClick={() => removeItem(item)}>
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+        <input
+          placeholder="댄스 이름"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          style={{ width: 130 }}
+        />
+        <input type="file" accept="audio/*" ref={fileRef} disabled={!storageOk} />
+        <button className="btn-small" onClick={addItem} disabled={busy || !newName.trim()}>
+          + 노래 추가
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+        <button className="btn-primary" onClick={save} disabled={busy}>
+          저장
+        </button>
+        <button className="btn-small" onClick={removeRoulette} disabled={busy}>
+          삭제
+        </button>
+        <span style={{ flex: 1 }} />
+        <button className="btn-primary" onClick={testSpin} disabled={busy || form.items.length === 0}>
+          테스트 스핀
+        </button>
+      </div>
+      {message && <div className={alertClass(message)}>{message}</div>}
     </div>
   )
 }
